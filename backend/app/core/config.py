@@ -17,7 +17,7 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    app_name: str = "OSS Community Sentinel"
+    app_name: str = "OpenSource Pulse"
     app_version: str = "0.1.0"
     environment: Literal["development", "staging", "production", "test"] = "development"
     log_level: str = "INFO"
@@ -32,13 +32,13 @@ class Settings(BaseSettings):
     )
 
     # Security & Authentication
-    sentinel_api_key: str | None = None
-    sentinel_admin_key: str | None = None
+    pulse_api_key: str | None = None
+    pulse_admin_key: str | None = None
     webhook_signing_secret: str = "dev-webhook-secret-change-in-production"
     ssrf_protection_enabled: bool = True
 
     # Database
-    database_url: str = "sqlite+aiosqlite:///./sentinel.db"
+    database_url: str = "sqlite+aiosqlite:///./opensource_pulse.db"
 
     # Ingestion & Concurrency
     sync_concurrency_limit: int = Field(default=5, ge=1, le=50)
@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     @property
     def effective_admin_key(self) -> str | None:
-        return self.sentinel_admin_key or self.sentinel_api_key
+        return self.pulse_admin_key or self.pulse_api_key
 
 
 @lru_cache(maxsize=1)

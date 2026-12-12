@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for OSS Community Sentinel tests."""
+"""Shared pytest fixtures for OpenSource Pulse tests."""
 
 import os
 from collections.abc import AsyncIterator
@@ -20,7 +20,7 @@ from app.main import app  # noqa: E402
 @pytest.fixture
 async def db_session(tmp_path):
     """Provide a clean per-test SQLite async database."""
-    db_file = tmp_path / "test_sentinel.db"
+    db_file = tmp_path / "test_opensource_pulse.db"
     db_url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
     os.environ["DATABASE_URL"] = db_url
     get_settings.cache_clear()

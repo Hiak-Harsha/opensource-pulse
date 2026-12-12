@@ -3,10 +3,9 @@ requires = ["setuptools>=69.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "oss-community-sentinel"
+name = "opensource-pulse"
 version = "0.1.0"
 description = "API-first Open Source Community Intelligence Platform"
-readme = "../README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [

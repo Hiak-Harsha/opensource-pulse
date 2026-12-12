@@ -1,4 +1,4 @@
-"""FastAPI application entry point for OSS Community Sentinel."""
+"""FastAPI application entry point for OpenSource Pulse."""
 
 import uuid
 from contextlib import asynccontextmanager
@@ -29,12 +29,12 @@ async def lifespan(_app: FastAPI):
         await conn.run_sync(Base.metadata.create_all)
     start_scheduler()
     logger.info(
-        "OSS Community Sentinel started", extra={"extra_data": {"env": settings.environment}}
+        "OpenSource Pulse started", extra={"extra_data": {"env": settings.environment}}
     )
     yield
     stop_scheduler()
     await engine.dispose()
-    logger.info("OSS Community Sentinel stopped")
+    logger.info("OpenSource Pulse stopped")
 
 
 app = FastAPI(

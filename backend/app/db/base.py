@@ -12,7 +12,7 @@ def utc_now() -> datetime:
 
 
 class Base(DeclarativeBase):
-    """Declarative base for all Sentinel ORM models."""
+    """Declarative base for all OpenSource Pulse ORM models."""
 
     type_annotation_map = {
         datetime: DateTime(timezone=True),

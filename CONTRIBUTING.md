@@ -1,4 +1,4 @@
-# Contributing to OSS Community Sentinel
+# Contributing to OpenSource Pulse
 
 Thank you for contributing!
 

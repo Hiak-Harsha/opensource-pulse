@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
 
-describe("OSS Community Sentinel Dashboard", () => {
+describe("OpenSource Pulse Dashboard", () => {
   it("renders dashboard metrics and signals from API", async () => {
     const mockFetch = vi.fn((url: string) => {
       if (url.endsWith("/health")) {

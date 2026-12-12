@@ -11,9 +11,9 @@ async def require_consumer_auth(
     x_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> None:
-    """Validate consumer API key when SENTINEL_API_KEY is configured."""
+    """Validate consumer API key when PULSE_API_KEY is configured."""
     settings = get_settings()
-    expected = settings.sentinel_api_key
+    expected = settings.pulse_api_key
     if not expected:
         return
     token = x_api_key
@@ -30,7 +30,7 @@ async def require_admin_auth(
     x_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> None:
-    """Validate admin API key when SENTINEL_ADMIN_KEY or SENTINEL_API_KEY is configured."""
+    """Validate admin API key when PULSE_ADMIN_KEY or PULSE_API_KEY is configured."""
     settings = get_settings()
     expected = settings.effective_admin_key
     if not expected:

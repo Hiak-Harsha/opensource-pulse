@@ -96,9 +96,9 @@ async def dispatch_pending_webhooks(db: AsyncSession, *, max_batch: int = 20) ->
                     content=body_bytes,
                     headers={
                         "Content-Type": "application/json",
-                        "X-Sentinel-Signature": sig,
-                        "X-Sentinel-Event": d.event_type,
-                        "X-Sentinel-Delivery-Id": d.idempotency_key,
+                        "X-Pulse-Signature": sig,
+                        "X-Pulse-Event": d.event_type,
+                        "X-Pulse-Delivery-Id": d.idempotency_key,
                     },
                 )
                 d.attempts += 1

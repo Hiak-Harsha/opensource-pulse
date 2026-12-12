@@ -44,7 +44,7 @@ def _github_headers(source: SourceContext | None = None) -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "oss-community-sentinel/0.1.0",
+        "User-Agent": "opensource-pulse/0.1.0",
     }
     if settings.github_token:
         headers["Authorization"] = f"Bearer {settings.github_token}"

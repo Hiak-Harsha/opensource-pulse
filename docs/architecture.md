@@ -1,6 +1,6 @@
 # Architecture Overview
 
-OSS Community Sentinel is implemented as a **modular monolith** with strict internal boundaries so ingestion, AI enrichment, scheduling, and API serving can be extracted into separate workers later without rewriting domain logic.
+OpenSource Pulse is implemented as a **modular monolith** with strict internal boundaries so ingestion, AI enrichment, scheduling, and API serving can be extracted into separate workers later without rewriting domain logic.
 
 ## Layers
 

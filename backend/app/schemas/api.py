@@ -1,4 +1,4 @@
-"""Pydantic v2 request and response schemas for the Sentinel REST API."""
+"""Pydantic v2 request and response schemas for the OpenSource Pulse REST API."""
 
 from datetime import datetime
 from typing import Any

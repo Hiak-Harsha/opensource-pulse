@@ -1,3 +1,3 @@
-"""OSS Community Sentinel backend package."""
+"""OpenSource Pulse backend package."""
 
 __version__ = "0.1.0"

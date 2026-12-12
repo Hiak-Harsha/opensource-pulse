@@ -36,7 +36,7 @@ def start_scheduler() -> None:
         _scheduled_sync_job,
         "interval",
         seconds=settings.scheduler_default_interval_seconds,
-        id="sentinel_periodic_sync",
+        id="pulse_periodic_sync",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

@@ -64,7 +64,7 @@ export function App() {
       setRecentSignals(sig.items);
       setRuns(r);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to connect to Sentinel API");
+      setError(err instanceof Error ? err.message : "Failed to connect to OpenSource Pulse API");
     } finally {
       setLoading(false);
     }
@@ -91,7 +91,7 @@ export function App() {
       <aside className="sidebar">
         <div className="brand">
           <Radio size={20} />
-          <span>OSS Sentinel</span>
+          <span>OpenSource Pulse</span>
         </div>
         <nav className="nav-list" aria-label="Primary navigation">
           <button className={`nav-btn ${tab === "dashboard" ? "active" : ""}`} onClick={() => setTab("dashboard")}>

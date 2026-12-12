@@ -1,8 +1,8 @@
-# OSS Community Sentinel
+# OpenSource Pulse
 
 **API-first Open Source Community Intelligence Platform**
 
-OSS Community Sentinel continuously monitors legitimate public information from open-source organizations, developer communities, and official GSoC-related feeds—transforming fragmented community activity into structured, prioritized, actionable intelligence.
+OpenSource Pulse continuously monitors legitimate public information from open-source organizations, developer communities, and official GSoC-related feeds—transforming fragmented community activity into structured, prioritized, actionable intelligence.
 
 ---
 
@@ -44,7 +44,7 @@ SQLAlchemy 2.0 + Alembic Persistence (SQLite default / PostgreSQL production)
 ### Prerequisites
 - Python 3.11+ (tested on Python 3.14.3)
 - Node.js 18+ (tested on Node.js v24.18.0)
-- Optional: [Ollama](https://ollama.com) with `ollama pull llama3.2:latest` (if offline, Sentinel automatically uses deterministic fallback)
+- Optional: [Ollama](https://ollama.com) with `ollama pull llama3.2:latest` (if offline, OpenSource Pulse automatically uses deterministic fallback)
 
 ### 1. Environment Setup
 ```powershell

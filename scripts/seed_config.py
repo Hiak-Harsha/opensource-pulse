@@ -1,4 +1,4 @@
-"""CLI script to import an organizations YAML file into the Sentinel database."""
+"""CLI script to import an organizations YAML file into the OpenSource Pulse database."""
 
 import asyncio
 import sys

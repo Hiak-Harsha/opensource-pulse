@@ -1,4 +1,4 @@
-"""API endpoint tests for Sentinel REST API v1."""
+"""API endpoint tests for OpenSource Pulse REST API v1."""
 
 import os
 
@@ -178,7 +178,7 @@ async def test_signals_filtering_pagination_digest_search_and_feedback(client, d
 
 @pytest.mark.asyncio
 async def test_api_key_authentication_enforcement(client):
-    os.environ["SENTINEL_API_KEY"] = "secret-consumer-key"
+    os.environ["PULSE_API_KEY"] = "secret-consumer-key"
     get_settings.cache_clear()
     try:
         unauth = await client.get("/api/v1/organizations")
@@ -190,5 +190,5 @@ async def test_api_key_authentication_enforcement(client):
         )
         assert auth.status_code == 200
     finally:
-        os.environ.pop("SENTINEL_API_KEY", None)
+        os.environ.pop("PULSE_API_KEY", None)
         get_settings.cache_clear()
