@@ -5,9 +5,10 @@ import { SignalCard } from "../components/SignalCard";
 
 interface Props {
   organizations: Organization[];
+  onSelectSignal: (signal: Signal) => void;
 }
 
-export function SignalsPage({ organizations }: Props) {
+export function SignalsPage({ organizations, onSelectSignal }: Props) {
   const [signals, setSignals] = useState<Signal[]>([]);
   const [total, setTotal] = useState(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -47,14 +48,24 @@ export function SignalsPage({ organizations }: Props) {
 
   return (
     <div>
+      <div className="hero-header">
+        <div>
+          <h1 className="page-title">Signal Explorer</h1>
+          <p className="page-subtitle">Filter, search, and inspect community events with full provenance.</p>
+        </div>
+        <span className="mono" style={{ color: "var(--text-muted)" }}>
+          {signals.length} of {total} signals
+        </span>
+      </div>
+
       <div className="filter-bar">
         <input
           className="input"
-          placeholder="Search signals..."
+          placeholder="Search titles and bodies..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && loadSignals()}
-          style={{ minWidth: "220px" }}
+          style={{ flex: 1, minWidth: "220px" }}
         />
         <select className="select" value={org} onChange={(e) => setOrg(e.target.value)}>
           <option value="">All organizations</option>
@@ -81,19 +92,23 @@ export function SignalsPage({ organizations }: Props) {
           <option value="release_triage">Release Triage</option>
           <option value="security_advisory">Security Advisory</option>
         </select>
-        <button className="btn" onClick={() => loadSignals()}>
-          Filter
+        <button className="btn btn-primary" onClick={() => loadSignals()}>
+          Apply
         </button>
       </div>
 
-      <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>Showing {signals.length} of {total} signals</p>
       {error && <div className="error-state">{error}</div>}
-      {!loading && signals.length === 0 ? (
+      {loading && signals.length === 0 ? (
+        <div className="list-stack">
+          <div className="skeleton" />
+          <div className="skeleton" />
+        </div>
+      ) : signals.length === 0 ? (
         <div className="empty-state">No signals match your current filters.</div>
       ) : (
         <div className="list-stack">
           {signals.map((sig) => (
-            <SignalCard key={sig.id} signal={sig} />
+            <SignalCard key={sig.id} signal={sig} onSelect={onSelectSignal} />
           ))}
         </div>
       )}

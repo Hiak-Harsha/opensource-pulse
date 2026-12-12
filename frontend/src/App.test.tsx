@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
 
 describe("OpenSource Pulse Dashboard", () => {
-  it("renders dashboard metrics and signals from API", async () => {
+  it("renders dashboard metrics, signals, and opens signal inspector drawer", async () => {
     const mockFetch = vi.fn((url: string) => {
       if (url.endsWith("/health")) {
         return Promise.resolve(
@@ -59,13 +59,13 @@ describe("OpenSource Pulse Dashboard", () => {
                   confidence: 0.85,
                   actionability_score: 0.9,
                   composite_score: 0.88,
-                  score_breakdown: {},
+                  score_breakdown: { relevance: 0.9, urgency: 0.82 },
                   summary_bullets: ["Mentors needed for GSoC 2027"],
                   next_action: "Review mentor guide",
                   required_skills: ["Python"],
                   deadline: null,
-                  evidence: [],
-                  reasoning_summary: null,
+                  evidence: ["Matched GSoC 2027"],
+                  reasoning_summary: "Official mentor invitation",
                   processing_mode: "ai",
                   ai_provider: "ollama",
                   status: "active",
@@ -89,7 +89,12 @@ describe("OpenSource Pulse Dashboard", () => {
     await waitFor(() => {
       expect(screen.getByText("GSoC 2027 Mentor Call")).toBeInTheDocument();
     });
-    expect(screen.getByText("Organizations")).toBeInTheDocument();
     expect(screen.getByText("Sync Now")).toBeInTheDocument();
+
+    // Click signal card to open Signal Inspector Drawer
+    fireEvent.click(screen.getByText("GSoC 2027 Mentor Call"));
+    await waitFor(() => {
+      expect(screen.getByText("Explainable Score Breakdown")).toBeInTheDocument();
+    });
   });
 });
