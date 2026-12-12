@@ -1,0 +1,54 @@
+organizations:
+  - id: python-software-foundation
+    name: Python Software Foundation
+    description: Core Python ecosystem, packaging, and CPython community announcements.
+    website: https://www.python.org
+    enabled: true
+    tags:
+      - gsoc
+      - python
+      - open-source
+    sources:
+      - name: Python Discuss Announcements
+        type: discourse
+        base_url: https://discuss.python.org
+        polling_interval: 600
+        enabled: true
+      - name: CPython Releases
+        type: github_releases
+        repository: python/cpython
+        polling_interval: 900
+        enabled: true
+      - name: Python Insider Blog
+        type: web_feed
+        url: https://blog.python.org/feeds/posts/default?alt=rss
+        polling_interval: 900
+        enabled: true
+
+  - id: sympy
+    name: SymPy
+    description: Python library for symbolic mathematics and frequent GSoC mentoring organization.
+    website: https://www.sympy.org
+    enabled: true
+    tags:
+      - gsoc
+      - python
+      - mathematics
+    sources:
+      - name: SymPy GitHub Discussions
+        type: github_discussions
+        repository: sympy/sympy
+        polling_interval: 600
+        enabled: true
+      - name: SymPy Good First Issues
+        type: github_issues
+        repository: sympy/sympy
+        labels:
+          - "Easy to Fix"
+        polling_interval: 600
+        enabled: true
+      - name: SymPy Releases
+        type: github_releases
+        repository: sympy/sympy
+        polling_interval: 1200
+        enabled: true

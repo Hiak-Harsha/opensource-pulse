@@ -1,0 +1,96 @@
+"""Opportunity explorer endpoints."""
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_consumer_auth
+from app.db.session import get_db
+from app.models.intelligence import Opportunity
+from app.models.organization import Organization
+from app.schemas.api import OpportunityOut
+
+router = APIRouter(prefix="/opportunities", tags=["opportunities"])
+
+
+def opp_to_out(o: Opportunity, org_name: str | None) -> OpportunityOut:
+    return OpportunityOut(
+        id=o.id,
+        organization_id=o.organization_id,
+        organization_name=org_name,
+        repository_id=o.repository_id,
+        signal_id=o.signal_id,
+        title=o.title,
+        description=o.description,
+        opportunity_type=o.opportunity_type,
+        source_url=o.source_url,
+        related_ref=o.related_ref,
+        required_skills=o.required_skills or [],
+        difficulty_estimate=o.difficulty_estimate,
+        deadline=o.deadline,
+        evidence=o.evidence or [],
+        confidence=o.confidence,
+        composite_score=o.composite_score,
+        score_breakdown=o.score_breakdown or {},
+        recommended_action=o.recommended_action,
+        status=o.status,
+        first_discovered_at=o.first_discovered_at,
+        last_confirmed_at=o.last_confirmed_at,
+        last_changed_at=o.last_changed_at,
+    )
+
+
+@router.get("", response_model=list[OpportunityOut], dependencies=[Depends(require_consumer_auth)])
+async def list_opportunities(
+    org: str | None = None,
+    status: str | None = None,
+    opportunity_type: str | None = None,
+    difficulty: str | None = None,
+    skill: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> list[OpportunityOut]:
+    stmt = (
+        select(Opportunity, Organization.name)
+        .join(Organization, Opportunity.organization_id == Organization.id)
+        .order_by(Opportunity.composite_score.desc(), Opportunity.id.desc())
+        .limit(limit)
+    )
+    if org:
+        stmt = stmt.where(Opportunity.organization_id == org)
+    if status:
+        stmt = stmt.where(Opportunity.status == status)
+    if opportunity_type:
+        stmt = stmt.where(Opportunity.opportunity_type == opportunity_type)
+    if difficulty:
+        stmt = stmt.where(Opportunity.difficulty_estimate == difficulty)
+
+    rows = (await db.execute(stmt)).all()
+    results: list[OpportunityOut] = []
+    for o, org_name in rows:
+        if skill and not any(skill.lower() in s.lower() for s in (o.required_skills or [])):
+            continue
+        results.append(opp_to_out(o, org_name))
+    return results
+
+
+@router.get(
+    "/{opportunity_id}",
+    response_model=OpportunityOut,
+    dependencies=[Depends(require_consumer_auth)],
+)
+async def get_opportunity(
+    opportunity_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> OpportunityOut:
+    row = (
+        await db.execute(
+            select(Opportunity, Organization.name)
+            .join(Organization, Opportunity.organization_id == Organization.id)
+            .where(Opportunity.id == opportunity_id)
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Opportunity not found")
+    o, org_name = row
+    return opp_to_out(o, org_name)

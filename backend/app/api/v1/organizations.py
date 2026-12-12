@@ -1,0 +1,242 @@
+"""Organization management and organization-scoped intelligence endpoints."""
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_admin_auth, require_consumer_auth
+from app.db.session import get_db
+from app.models.event import Event
+from app.models.intelligence import Opportunity, Signal
+from app.models.organization import Organization, Source
+from app.schemas.api import (
+    OpportunityOut,
+    OrganizationCreate,
+    OrganizationOut,
+    OrganizationUpdate,
+    SignalOut,
+)
+
+router = APIRouter(prefix="/organizations", tags=["organizations"])
+
+
+async def _org_to_out(db: AsyncSession, org: Organization) -> OrganizationOut:
+    src_cnt = (
+        await db.execute(
+            select(func.count(Source.id)).where(
+                Source.organization_id == org.id, Source.deleted_at.is_(None)
+            )
+        )
+    ).scalar_one()
+    sig_cnt = (
+        await db.execute(select(func.count(Signal.id)).where(Signal.organization_id == org.id))
+    ).scalar_one()
+    opp_cnt = (
+        await db.execute(
+            select(func.count(Opportunity.id)).where(Opportunity.organization_id == org.id)
+        )
+    ).scalar_one()
+    return OrganizationOut(
+        id=org.id,
+        name=org.name,
+        description=org.description,
+        website=org.website,
+        enabled=org.enabled,
+        tags=org.tags or [],
+        created_at=org.created_at,
+        updated_at=org.updated_at,
+        sources_count=src_cnt,
+        signals_count=sig_cnt,
+        opportunities_count=opp_cnt,
+    )
+
+
+@router.get("", response_model=list[OrganizationOut], dependencies=[Depends(require_consumer_auth)])
+async def list_organizations(db: AsyncSession = Depends(get_db)) -> list[OrganizationOut]:
+    orgs = (
+        (
+            await db.execute(
+                select(Organization)
+                .where(Organization.deleted_at.is_(None))
+                .order_by(Organization.name.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [await _org_to_out(db, o) for o in orgs]
+
+
+@router.post(
+    "",
+    response_model=OrganizationOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin_auth)],
+)
+async def create_organization(
+    payload: OrganizationCreate,
+    db: AsyncSession = Depends(get_db),
+) -> OrganizationOut:
+    existing = await db.get(Organization, payload.id)
+    if existing and existing.deleted_at is None:
+        raise HTTPException(status_code=409, detail=f"Organization {payload.id!r} already exists")
+    org = Organization(
+        id=payload.id,
+        name=payload.name,
+        description=payload.description,
+        website=payload.website,
+        enabled=payload.enabled,
+        tags=payload.tags,
+    )
+    db.add(org)
+    await db.commit()
+    await db.refresh(org)
+    return await _org_to_out(db, org)
+
+
+@router.get(
+    "/{organization_id}",
+    response_model=OrganizationOut,
+    dependencies=[Depends(require_consumer_auth)],
+)
+async def get_organization(
+    organization_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> OrganizationOut:
+    org = await db.get(Organization, organization_id)
+    if org is None or org.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    return await _org_to_out(db, org)
+
+
+@router.patch(
+    "/{organization_id}",
+    response_model=OrganizationOut,
+    dependencies=[Depends(require_admin_auth)],
+)
+async def update_organization(
+    organization_id: str,
+    payload: OrganizationUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> OrganizationOut:
+    org = await db.get(Organization, organization_id)
+    if org is None or org.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    for field, val in payload.model_dump(exclude_unset=True).items():
+        setattr(org, field, val)
+    await db.commit()
+    await db.refresh(org)
+    return await _org_to_out(db, org)
+
+
+@router.get(
+    "/{organization_id}/signals",
+    response_model=list[SignalOut],
+    dependencies=[Depends(require_consumer_auth)],
+)
+async def list_organization_signals(
+    organization_id: str,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+) -> list[SignalOut]:
+    org = await db.get(Organization, organization_id)
+    if org is None or org.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    rows = (
+        await db.execute(
+            select(Signal, Event, Source)
+            .join(Event, Signal.event_id == Event.id)
+            .join(Source, Event.source_id == Source.id)
+            .where(Signal.organization_id == organization_id)
+            .order_by(Signal.discovered_at.desc(), Signal.id.desc())
+            .limit(min(limit, 200))
+        )
+    ).all()
+    return [
+        SignalOut(
+            id=sig.id,
+            event_id=sig.event_id,
+            external_item_id=ev.external_item_id,
+            organization_id=sig.organization_id,
+            organization_name=org.name,
+            source_id=ev.source_id,
+            source_type=src.source_type,
+            title=ev.title,
+            source_url=ev.source_url,
+            primary_category=sig.primary_category,
+            categories=sig.categories,
+            urgency=sig.urgency,
+            relevance_score=sig.relevance_score,
+            confidence=sig.confidence,
+            actionability_score=sig.actionability_score,
+            composite_score=sig.composite_score,
+            score_breakdown=sig.score_breakdown,
+            summary_bullets=sig.summary_bullets,
+            next_action=sig.next_action,
+            required_skills=sig.required_skills,
+            deadline=sig.deadline,
+            evidence=sig.evidence,
+            reasoning_summary=sig.reasoning_summary,
+            processing_mode=sig.processing_mode,
+            ai_provider=sig.ai_provider,
+            status=sig.status,
+            published_at=sig.published_at,
+            discovered_at=sig.discovered_at,
+            updated_at=sig.updated_at,
+        )
+        for sig, ev, src in rows
+    ]
+
+
+@router.get(
+    "/{organization_id}/opportunities",
+    response_model=list[OpportunityOut],
+    dependencies=[Depends(require_consumer_auth)],
+)
+async def list_organization_opportunities(
+    organization_id: str,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+) -> list[OpportunityOut]:
+    org = await db.get(Organization, organization_id)
+    if org is None or org.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    opps = (
+        (
+            await db.execute(
+                select(Opportunity)
+                .where(Opportunity.organization_id == organization_id)
+                .order_by(Opportunity.composite_score.desc(), Opportunity.id.desc())
+                .limit(min(limit, 200))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        OpportunityOut(
+            id=o.id,
+            organization_id=o.organization_id,
+            organization_name=org.name,
+            repository_id=o.repository_id,
+            signal_id=o.signal_id,
+            title=o.title,
+            description=o.description,
+            opportunity_type=o.opportunity_type,
+            source_url=o.source_url,
+            related_ref=o.related_ref,
+            required_skills=o.required_skills,
+            difficulty_estimate=o.difficulty_estimate,
+            deadline=o.deadline,
+            evidence=o.evidence,
+            confidence=o.confidence,
+            composite_score=o.composite_score,
+            score_breakdown=o.score_breakdown,
+            recommended_action=o.recommended_action,
+            status=o.status,
+            first_discovered_at=o.first_discovered_at,
+            last_confirmed_at=o.last_confirmed_at,
+            last_changed_at=o.last_changed_at,
+        )
+        for o in opps
+    ]
