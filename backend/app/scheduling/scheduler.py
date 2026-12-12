@@ -5,7 +5,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.session import get_session_factory
-from app.ingestion.engine import IngestionService
+from app.ingestion.engine import IngestionService, is_sync_running
 from app.services.webhook_service import dispatch_pending_webhooks
 
 logger = get_logger(__name__)
@@ -14,6 +14,9 @@ _scheduler: AsyncIOScheduler | None = None
 
 
 async def _scheduled_sync_job() -> None:
+    if is_sync_running():
+        logger.info("Skipping scheduled sync because another sync run is active")
+        return
     factory = get_session_factory()
     async with factory() as session:
         try:

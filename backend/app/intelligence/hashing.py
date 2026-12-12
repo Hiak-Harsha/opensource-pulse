@@ -31,3 +31,12 @@ def summarize_change(old_title: str, new_title: str, old_len: int, new_len: int)
         sign = "+" if delta > 0 else ""
         parts.append(f"Body length changed ({sign}{delta} chars)")
     return "; ".join(parts) if parts else "Content metadata updated"
+
+
+def jaccard_title_similarity(title_a: str, title_b: str) -> float:
+    """Compute token-level Jaccard similarity between two titles for cross-source dedup."""
+    tokens_a = {w for w in re.findall(r"[a-z0-9]{3,}", (title_a or "").lower())}
+    tokens_b = {w for w in re.findall(r"[a-z0-9]{3,}", (title_b or "").lower())}
+    if not tokens_a or not tokens_b:
+        return 0.0
+    return round(len(tokens_a & tokens_b) / len(tokens_a | tokens_b), 3)

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_consumer_auth
 from app.db.session import get_db
+from app.intelligence.ranking import compute_skill_match_score
 from app.models.intelligence import Opportunity
 from app.models.organization import Organization
 from app.schemas.api import OpportunityOut
@@ -47,6 +48,10 @@ async def list_opportunities(
     opportunity_type: str | None = None,
     difficulty: str | None = None,
     skill: str | None = None,
+    skills: str | None = Query(
+        default=None,
+        description="Comma-separated developer skills for personalized skill_match ranking",
+    ),
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> list[OpportunityOut]:
@@ -65,12 +70,20 @@ async def list_opportunities(
     if difficulty:
         stmt = stmt.where(Opportunity.difficulty_estimate == difficulty)
 
+    user_skills = [s.strip() for s in (skills or "").split(",") if s.strip()]
     rows = (await db.execute(stmt)).all()
     results: list[OpportunityOut] = []
     for o, org_name in rows:
         if skill and not any(skill.lower() in s.lower() for s in (o.required_skills or [])):
             continue
-        results.append(opp_to_out(o, org_name))
+        out = opp_to_out(o, org_name)
+        if user_skills:
+            sm = compute_skill_match_score(out.required_skills, user_skills)
+            out.score_breakdown = {**out.score_breakdown, "skill_match": sm}
+            out.composite_score = round(out.composite_score * 0.85 + sm * 0.15, 4)
+        results.append(out)
+    if user_skills:
+        results.sort(key=lambda x: x.composite_score, reverse=True)
     return results
 
 

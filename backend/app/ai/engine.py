@@ -68,8 +68,16 @@ class IntelligenceEngine:
             except Exception:
                 pass
 
-        # 2. Try primary AI provider if not already deterministic
-        if self.primary_provider.provider_name != "deterministic":
+        # 2. Deterministic pre-filter: avoid expensive LLM calls for low-signal general updates
+        det_t0 = time.monotonic()
+        det_result = await self.fallback_provider.analyze_event(normalized, context)
+        det_latency_ms = int((time.monotonic() - det_t0) * 1000)
+
+        # 3. Try primary AI provider for high-signal items if not already deterministic
+        if (
+            self.primary_provider.provider_name != "deterministic"
+            and det_result.relevance_score >= 0.55
+        ):
             t0 = time.monotonic()
             try:
                 if await self.primary_provider.is_available():
@@ -103,10 +111,7 @@ class IntelligenceEngine:
                     )
                 )
 
-        # 3. Deterministic fallback (always succeeds)
-        t0 = time.monotonic()
-        det_result = await self.fallback_provider.analyze_event(normalized, context)
-        latency_ms = int((time.monotonic() - t0) * 1000)
+        # 4. Deterministic fallback (always succeeds)
         db.add(
             AIAssessment(
                 event_id=event_id,
@@ -115,7 +120,7 @@ class IntelligenceEngine:
                 model_name=self.fallback_provider.model_name,
                 prompt_version=prompt_ver,
                 processing_mode="deterministic",
-                latency_ms=latency_ms,
+                latency_ms=det_latency_ms,
                 structured_output=det_result.model_dump(mode="json"),
             )
         )

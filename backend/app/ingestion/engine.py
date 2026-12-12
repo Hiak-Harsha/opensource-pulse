@@ -29,6 +29,12 @@ logger = get_logger(__name__)
 
 # Per-source in-process locks prevent overlapping syncs for the same source
 _source_locks: dict[int, asyncio.Lock] = {}
+# Global sync lock prevents concurrent manual + scheduled runs from contending on SQLite write locks
+_global_sync_lock = asyncio.Lock()
+
+
+def is_sync_running() -> bool:
+    return _global_sync_lock.locked()
 
 
 def _get_source_lock(source_id: int) -> asyncio.Lock:
@@ -80,6 +86,24 @@ class IngestionService:
         http_client: httpx.AsyncClient | None = None,
     ) -> SyncRun:
         """Execute a synchronization run across matching enabled sources."""
+        async with _global_sync_lock:
+            return await self._run_sync_locked(
+                db,
+                trigger_type=trigger_type,
+                organization_id=organization_id,
+                source_id=source_id,
+                http_client=http_client,
+            )
+
+    async def _run_sync_locked(
+        self,
+        db: AsyncSession,
+        *,
+        trigger_type: str = "manual",
+        organization_id: str | None = None,
+        source_id: int | None = None,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> SyncRun:
         settings = get_settings()
         run_id = str(uuid.uuid4())
         scope_type = "source" if source_id else ("organization" if organization_id else "all")
@@ -94,7 +118,7 @@ class IngestionService:
             started_at=datetime.now(UTC),
         )
         db.add(sync_run)
-        await db.flush()
+        await db.commit()
 
         stmt = (
             select(Source, Organization)
@@ -136,6 +160,7 @@ class IngestionService:
                 pagination_cursor=state.pagination_cursor,
             )
             source_contexts.append((src, org, ctx, state.circuit_open_until))
+        await db.commit()  # Release any SQLite read/write lock before concurrent HTTP I/O
 
         sem = asyncio.Semaphore(settings.sync_concurrency_limit)
         own_client = http_client is None

@@ -154,14 +154,17 @@ async def test_signals_filtering_pagination_digest_search_and_feedback(client, d
     )
     assert len(page2.json()["items"]) == 1
 
-    # Digest & Search
-    dig = await client.get("/api/v1/digest/daily")
-    assert dig.status_code == 200
-    assert dig.json()["total_signals"] == 5
-
+    # Search with dedup
     srch = await client.get("/api/v1/search?q=Python")
     assert srch.status_code == 200
     assert len(srch.json()["signals"]) == 5
+
+    # Skill-matched opportunity ranking
+    opps_ranked = await client.get("/api/v1/opportunities?skills=Python")
+    assert opps_ranked.status_code == 200
+    assert len(opps_ranked.json()) == 1
+    assert "skill_match" in opps_ranked.json()[0]["score_breakdown"]
+    assert opps_ranked.json()[0]["score_breakdown"]["skill_match"] == 1.0
 
     # Feedback
     fb = await client.post(

@@ -28,9 +28,7 @@ async def lifespan(_app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     start_scheduler()
-    logger.info(
-        "OpenSource Pulse started", extra={"extra_data": {"env": settings.environment}}
-    )
+    logger.info("OpenSource Pulse started", extra={"extra_data": {"env": settings.environment}})
     yield
     stop_scheduler()
     await engine.dispose()

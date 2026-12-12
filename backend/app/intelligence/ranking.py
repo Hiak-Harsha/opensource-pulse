@@ -28,6 +28,20 @@ def compute_freshness_score(published_at: datetime | None, now: datetime | None 
     return 0.15
 
 
+def compute_skill_match_score(required_skills: list[str], user_skills: list[str]) -> float:
+    """Compute normalized overlap between a developer's skills and opportunity requirements."""
+    if not user_skills:
+        return 0.0
+    if not required_skills:
+        return 0.5
+    req = {s.strip().lower() for s in required_skills if s.strip()}
+    usr = {s.strip().lower() for s in user_skills if s.strip()}
+    if not req:
+        return 0.5
+    overlap = len(req & usr)
+    return round(min(1.0, overlap / len(req)), 3)
+
+
 def compute_explainable_score(
     *,
     relevance: float,
@@ -36,6 +50,8 @@ def compute_explainable_score(
     source_reliability: float,
     confidence: float,
     published_at: datetime | None = None,
+    required_skills: list[str] | None = None,
+    user_skills: list[str] | None = None,
 ) -> tuple[float, dict[str, float]]:
     """Compute weighted composite score and expose every component."""
     urgency_val = URGENCY_SCORES.get(urgency, 0.4)
@@ -57,5 +73,13 @@ def compute_explainable_score(
         "freshness": round(freshness, 3),
         "confidence": round(confidence, 3),
     }
+
+    if user_skills:
+        skill_score = compute_skill_match_score(required_skills or [], user_skills)
+        # Re-weight slightly to include explicit 15% skill_match boost
+        weights = {k: v * 0.85 for k, v in weights.items()}
+        weights["skill_match"] = 0.15
+        components["skill_match"] = skill_score
+
     composite = sum(components[k] * weights[k] for k in weights)
     return round(composite, 4), components
