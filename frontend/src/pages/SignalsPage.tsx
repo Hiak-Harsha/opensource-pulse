@@ -85,6 +85,8 @@ export function SignalsPage({ organizations, onSelectSignal }: Props) {
         <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">All categories</option>
           <option value="gsoc_2027">GSoC 2027</option>
+          <option value="maintainer_decision">Maintainer Decision</option>
+          <option value="pr_review_needed">PR Review Needed</option>
           <option value="mentor_call">Mentor Call</option>
           <option value="newcomer_task">Newcomer Task</option>
           <option value="contribution_opportunity">Contribution Opportunity</option>

@@ -90,6 +90,8 @@ export function OrganizationsAndSourcesPage({ organizations, sources, onRefresh 
             <input className="input" placeholder="Source Name" value={srcName} onChange={(e) => setSrcName(e.target.value)} required />
             <select className="select" value={srcType} onChange={(e) => setSrcType(e.target.value)}>
               <option value="discourse">discourse</option>
+              <option value="github_pull_requests">github_pull_requests</option>
+              <option value="github_repo_activity">github_repo_activity</option>
               <option value="github_releases">github_releases</option>
               <option value="github_issues">github_issues</option>
               <option value="github_discussions">github_discussions</option>

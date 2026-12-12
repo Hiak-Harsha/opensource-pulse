@@ -14,6 +14,11 @@ organizations:
         base_url: https://discuss.python.org
         polling_interval: 600
         enabled: true
+      - name: CPython Pull Requests
+        type: github_pull_requests
+        repository: python/cpython
+        polling_interval: 600
+        enabled: true
       - name: CPython Releases
         type: github_releases
         repository: python/cpython
@@ -45,6 +50,16 @@ organizations:
         repository: sympy/sympy
         labels:
           - "Easy to Fix"
+        polling_interval: 600
+        enabled: true
+      - name: SymPy Pull Requests
+        type: github_pull_requests
+        repository: sympy/sympy
+        polling_interval: 600
+        enabled: true
+      - name: SymPy Repo Activity
+        type: github_repo_activity
+        repository: sympy/sympy
         polling_interval: 600
         enabled: true
       - name: SymPy Releases

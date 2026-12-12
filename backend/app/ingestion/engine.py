@@ -531,6 +531,19 @@ class IngestionService:
                     payload={"signal_id": signal.id, "organization_id": org.id, "title": ev.title},
                     dedup_key=f"policy:{signal.id}:{content_hash}",
                 )
+            if signal.primary_category == "maintainer_decision":
+                await enqueue_webhook_events(
+                    db,
+                    event_type="maintainer.decision_detected",
+                    payload={
+                        "signal_id": signal.id,
+                        "organization_id": org.id,
+                        "title": ev.title,
+                        "source_url": ev.source_url,
+                        "next_action": signal.next_action,
+                    },
+                    dedup_key=f"decision:{signal.id}:{content_hash}",
+                )
         else:
             signal.primary_category = analysis.primary_category
             signal.categories = list(analysis.categories)

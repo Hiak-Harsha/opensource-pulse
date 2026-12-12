@@ -38,9 +38,9 @@ Return ONLY a single valid JSON object matching this exact structure:
   "reasoning_summary": "Brief explanation of classification"
 }
 Allowed primary_category/categories values:
-gsoc_2027, mentor_call, community_meeting, release_triage, policy_update, contribution_opportunity,
-newcomer_task, project_announcement, technical_discussion, security_advisory, community_event,
-general_update, low_signal.
+gsoc_2027, mentor_call, community_meeting, release_triage, policy_update, maintainer_decision,
+pr_review_needed, contribution_opportunity, newcomer_task, project_announcement,
+technical_discussion, security_advisory, community_event, general_update, low_signal.
 Allowed urgency values: critical, high, medium, low.
 """
 

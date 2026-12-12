@@ -14,6 +14,8 @@ RelevanceCategory = Literal[
     "community_meeting",
     "release_triage",
     "policy_update",
+    "maintainer_decision",
+    "pr_review_needed",
     "contribution_opportunity",
     "newcomer_task",
     "project_announcement",

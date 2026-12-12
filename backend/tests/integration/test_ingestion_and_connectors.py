@@ -263,3 +263,84 @@ async def test_ollama_provider_with_mocked_transport(monkeypatch):
     )
     assert res.primary_category == "gsoc_2027"
     assert res.urgency == "high"
+
+
+@pytest.mark.asyncio
+async def test_github_pull_requests_and_repo_activity_maintainer_decisions(db_session):
+    org = Organization(id="sympy-pr", name="SymPy")
+    db_session.add(org)
+    s_pr = Source(
+        organization_id="sympy-pr",
+        name="SymPy PRs",
+        source_type="github_pull_requests",
+        config_json={"repository": "sympy/sympy"},
+    )
+    s_act = Source(
+        organization_id="sympy-pr",
+        name="SymPy Activity",
+        source_type="github_repo_activity",
+        config_json={"repository": "sympy/sympy"},
+    )
+    db_session.add_all([s_pr, s_act])
+    await db_session.commit()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "/pulls" in url:
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 9001,
+                        "number": 27001,
+                        "title": "Breaking change: deprecate legacy solver API",
+                        "body": "Maintainer consensus reached.",
+                        "state": "closed",
+                        "merged_at": "2026-12-10T10:00:00Z",
+                        "created_at": "2026-12-09T10:00:00Z",
+                        "updated_at": "2026-12-10T10:00:00Z",
+                        "html_url": "https://github.com/sympy/sympy/pull/27001",
+                        "user": {"login": "core-maintainer"},
+                        "labels": [{"name": "breaking change"}],
+                        "base": {"ref": "master"},
+                        "requested_reviewers": [],
+                    }
+                ],
+            )
+        if "/events" in url:
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "ev_100",
+                        "type": "PullRequestReviewEvent",
+                        "actor": {"login": "lead-maintainer"},
+                        "created_at": "2026-12-10T11:00:00Z",
+                        "payload": {
+                            "action": "created",
+                            "pull_request": {
+                                "number": 27002,
+                                "title": "Add fast matrix inverse",
+                                "html_url": "https://github.com/sympy/sympy/pull/27002",
+                            },
+                            "review": {
+                                "state": "changes_requested",
+                                "author_association": "MEMBER",
+                                "body": "Please add regression tests before we merge.",
+                                "html_url": "https://github.com/sympy/sympy/pull/27002#pullrequestreview-1",
+                            },
+                        },
+                    }
+                ],
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as mock_client:
+        run = await IngestionService().run_sync(db_session, http_client=mock_client)
+        assert run.status == "completed"
+        assert run.items_discovered == 2
+
+    signals = (await db_session.execute(select(Signal))).scalars().all()
+    assert len(signals) == 2
+    assert all(s.primary_category == "maintainer_decision" for s in signals)
+    assert all(s.urgency == "high" for s in signals)

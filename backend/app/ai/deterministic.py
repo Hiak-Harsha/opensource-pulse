@@ -59,6 +59,30 @@ CATEGORY_RULES: list[tuple[RelevanceCategory, list[str], float, UrgencyLevel]] =
         "medium",
     ),
     (
+        "maintainer_decision",
+        [
+            "breaking change",
+            "deprecated",
+            "deprecation",
+            "won't fix",
+            "wontfix",
+            "consensus",
+            "decided to",
+            "approved",
+            "changes_requested",
+            "maintainer",
+            "closing in favor of",
+        ],
+        0.87,
+        "high",
+    ),
+    (
+        "pr_review_needed",
+        ["needs review", "needs tests", "ready for review", "review requested", "please review"],
+        0.82,
+        "medium",
+    ),
+    (
         "community_meeting",
         ["community meeting", "town hall", "weekly sync", "community call"],
         0.72,
@@ -109,6 +133,28 @@ class DeterministicFallbackProvider(BaseAIProvider):
             matched_categories.append("project_announcement")
             best_relevance = max(best_relevance, 0.65)
             evidence.append("Source event_type is release")
+
+        assoc = str(event.raw_metadata.get("author_association") or "").upper()
+        if assoc in {"OWNER", "MEMBER", "COLLABORATOR"}:
+            if "maintainer_decision" in matched_categories:
+                matched_categories.remove("maintainer_decision")
+            matched_categories.insert(0, "maintainer_decision")
+            best_relevance = max(best_relevance, 0.86)
+            best_urgency = "high" if best_urgency in ("low", "medium") else best_urgency
+            evidence.append(f"Maintainer activity ({assoc})")
+
+        if event.event_type == "pull_request" and event.raw_metadata.get("merged"):
+            if "maintainer_decision" not in matched_categories:
+                matched_categories.append("maintainer_decision")
+            best_relevance = max(best_relevance, 0.80)
+            best_urgency = "high" if best_urgency == "low" else best_urgency
+            evidence.append("Pull request merged")
+
+        if event.event_type == "pull_request" and event.raw_metadata.get("requested_reviewers"):
+            if "pr_review_needed" not in matched_categories:
+                matched_categories.append("pr_review_needed")
+            best_relevance = max(best_relevance, 0.78)
+            evidence.append("Reviewers requested on PR")
 
         if not matched_categories:
             matched_categories = ["general_update"]
@@ -177,6 +223,7 @@ class DeterministicFallbackProvider(BaseAIProvider):
         opp_cats = {
             "newcomer_task",
             "contribution_opportunity",
+            "pr_review_needed",
             "mentor_call",
             "gsoc_2027",
             "release_triage",
@@ -191,6 +238,7 @@ class DeterministicFallbackProvider(BaseAIProvider):
         action_map = {
             "newcomer_task": "Inspect the issue requirements, reproduce locally, and comment to claim.",
             "contribution_opportunity": "Review contributor guidelines and check open tasks in the thread.",
+            "pr_review_needed": "Review the PR diff, run tests locally, and leave constructive feedback.",
             "mentor_call": "Check mentor availability and official communication channels.",
             "gsoc_2027": "Review official GSoC announcement details and align project preparation.",
             "release_triage": "Test the release candidate and report reproduction results.",

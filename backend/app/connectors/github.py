@@ -291,6 +291,254 @@ class GitHubIssuesConnector(BaseConnector):
         return await GitHubReleasesConnector().health_check(source, client)
 
 
+class GitHubPullRequestsConnector(BaseConnector):
+    connector_type = "github_pull_requests"
+
+    @classmethod
+    def get_connector_metadata(cls) -> ConnectorMetadata:
+        return ConnectorMetadata(
+            connector_type=cls.connector_type,
+            display_name="GitHub Pull Requests",
+            description=(
+                "Monitors open, merged, and recently updated pull requests, "
+                "maintainer decisions, and review/testing opportunities via official REST API."
+            ),
+            config_schema=GitHubRepoConfig.model_json_schema(),
+            requires_auth_optional=True,
+        )
+
+    def validate_config(self, config: dict[str, Any]) -> GitHubRepoConfig:
+        return GitHubRepoConfig.model_validate(config)
+
+    async def fetch_items(
+        self,
+        source: SourceContext,
+        client: httpx.AsyncClient,
+        cursor: str | None = None,
+    ) -> FetchResult:
+        cfg = self.validate_config(source.config)
+        page = int(cursor) if cursor and cursor.isdigit() else 1
+        url = f"{GITHUB_API_BASE}/repos/{cfg.repository}/pulls"
+        params: dict[str, Any] = {
+            "state": "all",
+            "sort": "updated",
+            "direction": "desc",
+            "per_page": cfg.per_page,
+            "page": page,
+        }
+        headers = _github_headers(source if page == 1 else None)
+        resp = await client.get(url, params=params, headers=headers)
+        if resp.status_code == 304:
+            return FetchResult(http_status=304, not_modified=True)
+        _handle_github_errors(resp)
+        rem, reset_at = _extract_rate_limit(resp)
+        raw_items = resp.json()
+        prs = [
+            item
+            for item in (raw_items if isinstance(raw_items, list) else [])
+            if isinstance(item, dict)
+        ]
+        if cfg.labels:
+            wanted = {lbl.lower() for lbl in cfg.labels}
+            prs = [
+                pr
+                for pr in prs
+                if any(
+                    isinstance(lbl, dict) and str(lbl.get("name", "")).lower() in wanted
+                    for lbl in (pr.get("labels") or [])
+                )
+            ]
+        return FetchResult(
+            items=prs,
+            etag=resp.headers.get("ETag"),
+            last_modified=resp.headers.get("Last-Modified"),
+            http_status=resp.status_code,
+            rate_limit_remaining=rem,
+            rate_limit_reset_at=reset_at,
+        )
+
+    def normalize(self, raw_item: dict[str, Any], source: SourceContext) -> NormalizedEvent:
+        pr_id = str(raw_item["id"])
+        number = raw_item.get("number")
+        labels = [
+            lbl.get("name")
+            for lbl in (raw_item.get("labels") or [])
+            if isinstance(lbl, dict) and lbl.get("name")
+        ]
+        author = (raw_item.get("user") or {}).get("login")
+        merged_at = raw_item.get("merged_at")
+        state = "merged" if merged_at else str(raw_item.get("state") or "open")
+        requested_reviewers = [
+            r.get("login")
+            for r in (raw_item.get("requested_reviewers") or [])
+            if isinstance(r, dict) and r.get("login")
+        ]
+        base_ref = ((raw_item.get("base") or {}).get("ref")) or "main"
+        repo = source.config.get("repository", "")
+        status_prefix = f"[{repo}#{number} · {state.upper()}]"
+
+        return NormalizedEvent(
+            external_item_id=f"github:pr:{pr_id}",
+            source_id=source.source_id,
+            organization_id=source.organization_id,
+            event_type="pull_request",
+            title=f"{status_prefix} {raw_item.get('title', '')}"[:1000],
+            body=str(raw_item.get("body") or ""),
+            author=author,
+            source_url=str(raw_item.get("html_url") or ""),
+            published_at=_parse_dt(raw_item.get("created_at")),
+            updated_at=_parse_dt(merged_at or raw_item.get("updated_at")),
+            raw_metadata={
+                "number": number,
+                "state": state,
+                "merged": bool(merged_at),
+                "merged_at": merged_at,
+                "draft": bool(raw_item.get("draft", False)),
+                "labels": labels,
+                "base_branch": base_ref,
+                "requested_reviewers": requested_reviewers,
+                "repository": repo,
+            },
+        )
+
+    async def health_check(
+        self,
+        source: SourceContext,
+        client: httpx.AsyncClient,
+    ) -> ConnectorHealth:
+        return await GitHubReleasesConnector().health_check(source, client)
+
+
+class GitHubRepositoryActivityConnector(BaseConnector):
+    connector_type = "github_repo_activity"
+
+    @classmethod
+    def get_connector_metadata(cls) -> ConnectorMetadata:
+        return ConnectorMetadata(
+            connector_type=cls.connector_type,
+            display_name="GitHub Repository Activity",
+            description=(
+                "Monitors public GitHub repository events (PR reviews, review comments, "
+                "maintainer issue comments, and merges) via official /events API."
+            ),
+            config_schema=GitHubRepoConfig.model_json_schema(),
+            requires_auth_optional=True,
+        )
+
+    def validate_config(self, config: dict[str, Any]) -> GitHubRepoConfig:
+        return GitHubRepoConfig.model_validate(config)
+
+    async def fetch_items(
+        self,
+        source: SourceContext,
+        client: httpx.AsyncClient,
+        cursor: str | None = None,
+    ) -> FetchResult:
+        cfg = self.validate_config(source.config)
+        page = int(cursor) if cursor and cursor.isdigit() else 1
+        url = f"{GITHUB_API_BASE}/repos/{cfg.repository}/events"
+        headers = _github_headers(source if page == 1 else None)
+        resp = await client.get(
+            url, params={"per_page": cfg.per_page, "page": page}, headers=headers
+        )
+        if resp.status_code == 304:
+            return FetchResult(http_status=304, not_modified=True)
+        _handle_github_errors(resp)
+        rem, reset_at = _extract_rate_limit(resp)
+        raw_items = resp.json()
+        relevant_types = {
+            "PullRequestEvent",
+            "PullRequestReviewEvent",
+            "PullRequestReviewCommentEvent",
+            "IssueCommentEvent",
+            "IssuesEvent",
+            "ReleaseEvent",
+        }
+        events = [
+            ev
+            for ev in (raw_items if isinstance(raw_items, list) else [])
+            if isinstance(ev, dict) and ev.get("type") in relevant_types
+        ]
+        return FetchResult(
+            items=events,
+            etag=resp.headers.get("ETag"),
+            last_modified=resp.headers.get("Last-Modified"),
+            http_status=resp.status_code,
+            rate_limit_remaining=rem,
+            rate_limit_reset_at=reset_at,
+        )
+
+    def normalize(self, raw_item: dict[str, Any], source: SourceContext) -> NormalizedEvent:
+        ev_id = str(raw_item["id"])
+        ev_type = str(raw_item.get("type") or "ActivityEvent")
+        actor = (raw_item.get("actor") or {}).get("login")
+        payload = raw_item.get("payload") or {}
+        action = str(payload.get("action") or "")
+        repo = source.config.get("repository", "")
+
+        title = f"[{repo}] {ev_type} ({action})"
+        body = ""
+        url = f"https://github.com/{repo}"
+
+        if ev_type == "PullRequestEvent" and isinstance(payload.get("pull_request"), dict):
+            pr = payload["pull_request"]
+            merged = bool(pr.get("merged"))
+            state_lbl = "merged" if merged else action
+            title = f"[{repo}#{pr.get('number')}] PR {state_lbl}: {pr.get('title', '')}"
+            body = str(pr.get("body") or "")
+            url = str(pr.get("html_url") or url)
+        elif ev_type in ("PullRequestReviewEvent", "PullRequestReviewCommentEvent"):
+            pr = payload.get("pull_request") or {}
+            review = payload.get("review") or payload.get("comment") or {}
+            review_state = str(review.get("state") or action)
+            author_assoc = str(review.get("author_association") or "")
+            title = f"[{repo}#{pr.get('number')}] Review ({review_state}) by {actor}: {pr.get('title', '')}"
+            body = f"Author association: {author_assoc}\n\n{review.get('body') or ''}"
+            url = str(review.get("html_url") or pr.get("html_url") or url)
+        elif ev_type in ("IssueCommentEvent", "IssuesEvent"):
+            issue = payload.get("issue") or {}
+            comment = payload.get("comment") or {}
+            author_assoc = str(comment.get("author_association") or "")
+            title = f"[{repo}#{issue.get('number')}] {ev_type} ({action}): {issue.get('title', '')}"
+            body = f"Author association: {author_assoc}\n\n{comment.get('body') or issue.get('body') or ''}"
+            url = str(comment.get("html_url") or issue.get("html_url") or url)
+        elif ev_type == "ReleaseEvent" and isinstance(payload.get("release"), dict):
+            rel = payload["release"]
+            title = f"[{repo}] Release {action}: {rel.get('name') or rel.get('tag_name', '')}"
+            body = str(rel.get("body") or "")
+            url = str(rel.get("html_url") or url)
+
+        return NormalizedEvent(
+            external_item_id=f"github:event:{ev_id}",
+            source_id=source.source_id,
+            organization_id=source.organization_id,
+            event_type="repo_activity",
+            title=title[:1000],
+            body=body,
+            author=actor,
+            source_url=url,
+            published_at=_parse_dt(raw_item.get("created_at")),
+            updated_at=_parse_dt(raw_item.get("created_at")),
+            raw_metadata={
+                "github_event_type": ev_type,
+                "action": action,
+                "repository": repo,
+                "author_association": (
+                    (payload.get("comment") or payload.get("review") or {}).get(
+                        "author_association"
+                    )
+                ),
+            },
+        )
+
+    async def health_check(
+        self,
+        source: SourceContext,
+        client: httpx.AsyncClient,
+    ) -> ConnectorHealth:
+        return await GitHubReleasesConnector().health_check(source, client)
+
+
 class GitHubDiscussionsConnector(BaseConnector):
     connector_type = "github_discussions"
 

@@ -5,7 +5,9 @@ from app.connectors.discourse import DiscourseConnector
 from app.connectors.github import (
     GitHubDiscussionsConnector,
     GitHubIssuesConnector,
+    GitHubPullRequestsConnector,
     GitHubReleasesConnector,
+    GitHubRepositoryActivityConnector,
 )
 from app.connectors.gsoc import OfficialGSoCAnnouncementConnector
 from app.connectors.web_feed import WebFeedConnector
@@ -16,6 +18,8 @@ def register_default_connectors(target: ConnectorRegistry = registry) -> None:
     target.register(GitHubDiscussionsConnector())
     target.register(GitHubReleasesConnector())
     target.register(GitHubIssuesConnector())
+    target.register(GitHubPullRequestsConnector())
+    target.register(GitHubRepositoryActivityConnector())
     target.register(WebFeedConnector())
     target.register(OfficialGSoCAnnouncementConnector())
 
@@ -28,7 +32,9 @@ __all__ = [
     "DiscourseConnector",
     "GitHubDiscussionsConnector",
     "GitHubIssuesConnector",
+    "GitHubPullRequestsConnector",
     "GitHubReleasesConnector",
+    "GitHubRepositoryActivityConnector",
     "OfficialGSoCAnnouncementConnector",
     "WebFeedConnector",
     "registry",
