@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_consumer_auth
@@ -67,12 +67,13 @@ async def list_signals(
     source_type: str | None = None,
     search: str | None = None,
     status: str | None = None,
+    sort: str = Query(default="newest", pattern="^(newest|score)$"),
     updated_after: datetime | None = None,
     cursor: int | None = None,
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ) -> PaginatedSignalsResponse:
-    """List prioritized signals with stable cursor pagination and filtering."""
+    """List prioritized signals with stable cursor pagination and accurate multi-facet filtering."""
     base = (
         select(Signal, Event, Source, Organization)
         .join(Event, Signal.event_id == Event.id)
@@ -83,7 +84,13 @@ async def list_signals(
     if org:
         filters.append(Signal.organization_id == org)
     if category:
-        filters.append(Signal.primary_category == category)
+        # Match primary_category OR secondary categories stored in JSON
+        filters.append(
+            or_(
+                Signal.primary_category == category,
+                Signal.categories.cast(String).ilike(f'%"{category}"%'),
+            )
+        )
     if urgency:
         filters.append(Signal.urgency == urgency)
     if min_urgency and min_urgency in URGENCY_ORDER:
@@ -100,8 +107,16 @@ async def list_signals(
     if updated_after:
         filters.append(Signal.updated_at >= updated_after)
     if search:
-        pattern = f"%{search.strip()}%"
-        filters.append(or_(Event.title.ilike(pattern), Event.body.ilike(pattern)))
+        for term in [t for t in search.strip().split() if t]:
+            pattern = f"%{term}%"
+            filters.append(
+                or_(
+                    Event.title.ilike(pattern),
+                    Event.body.ilike(pattern),
+                    Signal.next_action.ilike(pattern),
+                    Signal.required_skills.cast(String).ilike(pattern),
+                )
+            )
 
     if filters:
         base = base.where(*filters)
@@ -116,12 +131,15 @@ async def list_signals(
         count_stmt = count_stmt.where(*filters)
     total_matching = (await db.execute(count_stmt)).scalar_one()
 
-    if cursor is not None:
+    if cursor is not None and sort == "newest":
         base = base.where(Signal.id < cursor)
 
-    rows = (await db.execute(base.order_by(Signal.id.desc()).limit(limit + 1))).all()
+    order_cols = (
+        [Signal.composite_score.desc(), Signal.id.desc()] if sort == "score" else [Signal.id.desc()]
+    )
+    rows = (await db.execute(base.order_by(*order_cols).limit(limit + 1))).all()
 
-    has_more = len(rows) > limit
+    has_more = len(rows) > limit and sort == "newest"
     page_rows = rows[:limit]
     next_cursor = str(page_rows[-1][0].id) if has_more and page_rows else None
 

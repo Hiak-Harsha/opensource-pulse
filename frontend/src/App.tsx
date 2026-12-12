@@ -35,7 +35,7 @@ type TabKey = "dashboard" | "signals" | "opportunities" | "orgs" | "digest" | "m
 
 export function App() {
   const [tab, setTab] = useState<TabKey>("dashboard");
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [orgs, setOrgs] = useState<Organization[]>([]);
@@ -48,6 +48,12 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3500);
+  };
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -101,10 +107,13 @@ export function App() {
   const handleSyncNow = async () => {
     setSyncing(true);
     try {
-      await api.triggerSync();
+      const run = await api.triggerSync();
+      notify(`Sync ${run.status}: ${run.items_discovered} new, ${run.items_changed} updated.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sync failed");
+      const msg = err instanceof Error ? err.message : "Sync failed";
+      setError(msg);
+      notify(msg);
     } finally {
       setSyncing(false);
     }
@@ -120,124 +129,101 @@ export function App() {
     { id: "sync", label: "Trigger Sync Now", hint: "Run ingestion", action: handleSyncNow },
     {
       id: "theme",
-      label: `Switch to ${theme === "dark" ? "Light" : "Dark"} Mode`,
+      label: `Switch to ${theme === "light" ? "Dark" : "Light"} Mode`,
       hint: "Appearance",
-      action: () => setTheme((t) => (t === "dark" ? "light" : "dark")),
+      action: () => setTheme((t) => (t === "light" ? "dark" : "light")),
     },
   ];
 
   return (
-    <>
-      <div className="ambient-bg" />
-      <div className="app-shell">
-        <aside className="sidebar">
+    <div className="app-shell">
+      <header className="topbar">
+        <div style={{ display: "flex", alignItems: "center", gap: "1.5rem", flexWrap: "wrap" }}>
           <div className="brand">
             <div className="brand-mark">
-              <Zap size={16} />
+              <Zap size={15} />
             </div>
-            <div>
-              <div>OpenSource Pulse</div>
-              <div className="mono" style={{ fontSize: "0.68rem", color: "var(--text-muted)", fontWeight: 500 }}>
-                {health ? `v${health.version}` : "Intelligence"}
-              </div>
-            </div>
+            <span>OpenSource Pulse</span>
           </div>
 
-          <div>
-            <div className="nav-section-label">Intelligence</div>
-            <nav className="nav-list" aria-label="Primary navigation">
-              <button className={`nav-btn ${tab === "dashboard" ? "active" : ""}`} onClick={() => setTab("dashboard")}>
-                <span className="nav-btn-inner"><LayoutDashboard size={15} /> Overview</span>
-              </button>
-              <button className={`nav-btn ${tab === "signals" ? "active" : ""}`} onClick={() => setTab("signals")}>
-                <span className="nav-btn-inner"><Radio size={15} /> Signals</span>
-                <span className="nav-count">{stats?.signals_discovered ?? 0}</span>
-              </button>
-              <button className={`nav-btn ${tab === "opportunities" ? "active" : ""}`} onClick={() => setTab("opportunities")}>
-                <span className="nav-btn-inner"><Compass size={15} /> Opportunities</span>
-                <span className="nav-count">{stats?.open_opportunities ?? 0}</span>
-              </button>
-              <button className={`nav-btn ${tab === "digest" ? "active" : ""}`} onClick={() => setTab("digest")}>
-                <span className="nav-btn-inner"><FileText size={15} /> Digest</span>
-              </button>
-            </nav>
-          </div>
-
-          <div>
-            <div className="nav-section-label">Infrastructure</div>
-            <nav className="nav-list" aria-label="Infrastructure navigation">
-              <button className={`nav-btn ${tab === "orgs" ? "active" : ""}`} onClick={() => setTab("orgs")}>
-                <span className="nav-btn-inner"><Building2 size={15} /> Orgs &amp; Sources</span>
-                <span className="nav-count">{stats?.active_sources ?? 0}</span>
-              </button>
-              <button className={`nav-btn ${tab === "monitoring" ? "active" : ""}`} onClick={() => setTab("monitoring")}>
-                <span className="nav-btn-inner"><Activity size={15} /> Monitoring</span>
-              </button>
-            </nav>
-          </div>
-
-          <div className="sidebar-footer">
-            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", marginBottom: "0.25rem", color: "var(--text)" }}>
-              <span className={`dot ${health?.database === "healthy" ? "dot-ok" : "dot-danger"}`} />
-              <strong>System {health?.status === "ok" ? "Operational" : "Checking"}</strong>
-            </div>
-            <div>{health?.connectors_registered.length ?? 0} connectors active</div>
-          </div>
-        </aside>
-
-        <div className="main-area">
-          <header className="topbar">
-            <button className="cmd-trigger" onClick={() => setCmdOpen(true)}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
-                <Search size={14} /> Quick jump or action...
-              </span>
-              <span className="kbd">⌘K</span>
+          <nav className="top-nav" aria-label="Primary navigation">
+            <button className={`nav-pill ${tab === "dashboard" ? "active" : ""}`} onClick={() => setTab("dashboard")}>
+              <LayoutDashboard size={14} /> Overview
             </button>
-
-            <div style={{ display: "flex", gap: "0.55rem", alignItems: "center" }}>
-              <button className="btn btn-primary" onClick={handleSyncNow} disabled={syncing}>
-                <RefreshCw size={14} /> {syncing ? "Syncing..." : "Sync Now"}
-              </button>
-              <button
-                className="btn"
-                aria-label="Toggle theme"
-                onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              >
-                {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-              </button>
-            </div>
-          </header>
-
-          <main className="content">
-            {tab === "dashboard" && (
-              <DashboardPage
-                stats={stats}
-                health={health}
-                recentSignals={recentSignals}
-                topOpportunities={topOpportunities}
-                loading={loading}
-                error={error}
-                onSelectSignal={setSelectedSignal}
-                onSyncNow={handleSyncNow}
-                onNavigateOpportunities={() => setTab("opportunities")}
-              />
-            )}
-            {tab === "signals" && (
-              <SignalsPage organizations={orgs} onSelectSignal={setSelectedSignal} />
-            )}
-            {tab === "opportunities" && <OpportunitiesPage />}
-            {tab === "orgs" && (
-              <OrganizationsAndSourcesPage organizations={orgs} sources={sources} onRefresh={loadAll} />
-            )}
-            {tab === "digest" && <DigestPage />}
-            {tab === "monitoring" && <MonitoringPage health={health} runs={runs} />}
-          </main>
+            <button className={`nav-pill ${tab === "signals" ? "active" : ""}`} onClick={() => setTab("signals")}>
+              <Radio size={14} /> Signals <span className="nav-count">{stats?.signals_discovered ?? 0}</span>
+            </button>
+            <button className={`nav-pill ${tab === "opportunities" ? "active" : ""}`} onClick={() => setTab("opportunities")}>
+              <Compass size={14} /> Opportunities <span className="nav-count">{stats?.open_opportunities ?? 0}</span>
+            </button>
+            <button className={`nav-pill ${tab === "orgs" ? "active" : ""}`} onClick={() => setTab("orgs")}>
+              <Building2 size={14} /> Orgs &amp; Sources
+            </button>
+            <button className={`nav-pill ${tab === "digest" ? "active" : ""}`} onClick={() => setTab("digest")}>
+              <FileText size={14} /> Digest
+            </button>
+            <button className={`nav-pill ${tab === "monitoring" ? "active" : ""}`} onClick={() => setTab("monitoring")}>
+              <Activity size={14} /> Monitoring
+            </button>
+          </nav>
         </div>
-      </div>
+
+        <div style={{ display: "flex", gap: "0.55rem", alignItems: "center" }}>
+          <button className="cmd-trigger" onClick={() => setCmdOpen(true)}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+              <Search size={13} /> Jump or search...
+            </span>
+            <span className="kbd">⌘K</span>
+          </button>
+          <button className="btn btn-primary" onClick={handleSyncNow} disabled={syncing}>
+            <RefreshCw size={14} /> {syncing ? "Syncing..." : "Sync Now"}
+          </button>
+          <button
+            className="btn"
+            aria-label="Toggle theme"
+            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+          >
+            {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+          </button>
+        </div>
+      </header>
+
+      <main className="content">
+        {tab === "dashboard" && (
+          <DashboardPage
+            stats={stats}
+            health={health}
+            recentSignals={recentSignals}
+            topOpportunities={topOpportunities}
+            loading={loading}
+            error={error}
+            onSelectSignal={setSelectedSignal}
+            onSyncNow={handleSyncNow}
+            onNavigateOpportunities={() => setTab("opportunities")}
+          />
+        )}
+        {tab === "signals" && (
+          <SignalsPage organizations={orgs} onSelectSignal={setSelectedSignal} />
+        )}
+        {tab === "opportunities" && <OpportunitiesPage />}
+        {tab === "orgs" && (
+          <OrganizationsAndSourcesPage
+            organizations={orgs}
+            sources={sources}
+            onRefresh={() => {
+              loadAll();
+              notify("Configuration updated.");
+            }}
+          />
+        )}
+        {tab === "digest" && <DigestPage />}
+        {tab === "monitoring" && <MonitoringPage health={health} runs={runs} />}
+      </main>
 
       <SignalInspectorDrawer signal={selectedSignal} onClose={() => setSelectedSignal(null)} />
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} commands={commands} />
-    </>
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
   );
 }
 

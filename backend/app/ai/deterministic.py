@@ -114,20 +114,38 @@ class DeterministicFallbackProvider(BaseAIProvider):
     ) -> AIAnalysisResult:
         labels = [str(x).lower() for x in (event.raw_metadata.get("labels") or [])]
         text = f"{event.title} {event.body} {' '.join(labels)}".lower()
+        author_lower = (event.author or "").lower()
+        is_bot = any(
+            bot in author_lower
+            for bot in (
+                "dependabot",
+                "renovate",
+                "github-actions",
+                "codecov",
+                "pre-commit-ci",
+                "[bot]",
+            )
+        )
 
         matched_categories: list[RelevanceCategory] = []
         best_relevance = 0.35
         best_urgency: UrgencyLevel = "low"
         evidence: list[str] = []
 
-        for cat, keywords, rel, urg in CATEGORY_RULES:
-            hits = [kw for kw in keywords if kw in text]
-            if hits:
-                matched_categories.append(cat)
-                evidence.extend(f"Matched keyword '{h}' for {cat}" for h in hits[:2])
-                if rel > best_relevance:
-                    best_relevance = rel
-                    best_urgency = urg
+        if is_bot:
+            matched_categories.append("low_signal")
+            best_relevance = 0.25
+            best_urgency = "low"
+            evidence.append(f"Automated bot activity ({event.author})")
+        else:
+            for cat, keywords, rel, urg in CATEGORY_RULES:
+                hits = [kw for kw in keywords if kw in text]
+                if hits:
+                    matched_categories.append(cat)
+                    evidence.extend(f"Matched keyword '{h}' for {cat}" for h in hits[:2])
+                    if rel > best_relevance:
+                        best_relevance = rel
+                        best_urgency = urg
 
         if event.event_type == "release" and "project_announcement" not in matched_categories:
             matched_categories.append("project_announcement")
