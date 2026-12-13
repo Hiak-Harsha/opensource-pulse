@@ -19,6 +19,7 @@ class SyncRun(Base):
         String(32), default="all", nullable=False
     )  # all | organization | source
     scope_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    owner_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     status: Mapped[str] = mapped_column(
         String(32), default="running", nullable=False
     )  # running | completed | partial_failure | failed

@@ -4,7 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_admin_auth, require_consumer_auth
+from app.api.deps import (
+    AuthContext,
+    assert_owner_access,
+    require_admin_auth,
+    require_consumer_auth,
+)
 from app.db.session import get_db
 from app.models.event import Event
 from app.models.intelligence import Opportunity, Signal
@@ -97,31 +102,33 @@ async def create_organization(
 @router.get(
     "/{organization_id}",
     response_model=OrganizationOut,
-    dependencies=[Depends(require_consumer_auth)],
 )
 async def get_organization(
     organization_id: str,
+    auth: AuthContext = Depends(require_consumer_auth),
     db: AsyncSession = Depends(get_db),
 ) -> OrganizationOut:
     org = await db.get(Organization, organization_id)
     if org is None or org.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Organization not found")
+    assert_owner_access(auth, org.owner_id)
     return await _org_to_out(db, org)
 
 
 @router.patch(
     "/{organization_id}",
     response_model=OrganizationOut,
-    dependencies=[Depends(require_admin_auth)],
 )
 async def update_organization(
     organization_id: str,
     payload: OrganizationUpdate,
+    auth: AuthContext = Depends(require_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> OrganizationOut:
     org = await db.get(Organization, organization_id)
     if org is None or org.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Organization not found")
+    assert_owner_access(auth, org.owner_id)
     for field, val in payload.model_dump(exclude_unset=True).items():
         setattr(org, field, val)
     await db.commit()
@@ -132,16 +139,17 @@ async def update_organization(
 @router.get(
     "/{organization_id}/signals",
     response_model=list[SignalOut],
-    dependencies=[Depends(require_consumer_auth)],
 )
 async def list_organization_signals(
     organization_id: str,
     limit: int = 50,
+    auth: AuthContext = Depends(require_consumer_auth),
     db: AsyncSession = Depends(get_db),
 ) -> list[SignalOut]:
     org = await db.get(Organization, organization_id)
     if org is None or org.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Organization not found")
+    assert_owner_access(auth, org.owner_id)
     rows = (
         await db.execute(
             select(Signal, Event, Source)
@@ -191,16 +199,17 @@ async def list_organization_signals(
 @router.get(
     "/{organization_id}/opportunities",
     response_model=list[OpportunityOut],
-    dependencies=[Depends(require_consumer_auth)],
 )
 async def list_organization_opportunities(
     organization_id: str,
     limit: int = 50,
+    auth: AuthContext = Depends(require_consumer_auth),
     db: AsyncSession = Depends(get_db),
 ) -> list[OpportunityOut]:
     org = await db.get(Organization, organization_id)
     if org is None or org.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Organization not found")
+    assert_owner_access(auth, org.owner_id)
     opps = (
         (
             await db.execute(

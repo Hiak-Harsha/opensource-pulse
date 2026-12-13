@@ -195,3 +195,45 @@ async def test_api_key_authentication_enforcement(client):
     finally:
         os.environ.pop("PULSE_API_KEY", None)
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_bola_object_level_tenancy_enforcement(client, db_session):
+    """Verify tenant-owned resources cannot be accessed by a different tenant key."""
+    os.environ["PULSE_TENANT_KEYS"] = '{"key-tenant-a": "tenant-a", "key-tenant-b": "tenant-b"}'
+    get_settings.cache_clear()
+    try:
+        org_a = Organization(id="org-a", name="Org A", owner_id="tenant-a")
+        db_session.add(org_a)
+        await db_session.flush()
+        src_a = Source(
+            organization_id="org-a",
+            name="Feed A",
+            source_type="web_feed",
+            config_json={"url": "https://example.org/a.xml"},
+        )
+        db_session.add(src_a)
+        await db_session.commit()
+
+        # Tenant A can read its own org and source
+        ok_org = await client.get(
+            "/api/v1/organizations/org-a", headers={"X-API-Key": "key-tenant-a"}
+        )
+        assert ok_org.status_code == 200
+        ok_src = await client.get(
+            f"/api/v1/sources/{src_a.id}", headers={"X-API-Key": "key-tenant-a"}
+        )
+        assert ok_src.status_code == 200
+
+        # Tenant B is blocked with 403 Forbidden (BOLA protection)
+        bad_org = await client.get(
+            "/api/v1/organizations/org-a", headers={"X-API-Key": "key-tenant-b"}
+        )
+        assert bad_org.status_code == 403
+        bad_src = await client.get(
+            f"/api/v1/sources/{src_a.id}", headers={"X-API-Key": "key-tenant-b"}
+        )
+        assert bad_src.status_code == 403
+    finally:
+        os.environ.pop("PULSE_TENANT_KEYS", None)
+        get_settings.cache_clear()

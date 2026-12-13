@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_admin_auth, require_consumer_auth
+from app.api.deps import AuthContext, assert_owner_access, require_admin_auth, require_consumer_auth
 from app.db.session import get_db, get_session_factory
 from app.ingestion.engine import IngestionService
 from app.models.sync import SyncRun
@@ -108,10 +108,14 @@ async def list_sync_runs(
 @router.get(
     "/runs/{run_id}",
     response_model=SyncRunOut,
-    dependencies=[Depends(require_consumer_auth)],
 )
-async def get_sync_run(run_id: str, db: AsyncSession = Depends(get_db)) -> SyncRunOut:
+async def get_sync_run(
+    run_id: str,
+    auth: AuthContext = Depends(require_consumer_auth),
+    db: AsyncSession = Depends(get_db),
+) -> SyncRunOut:
     run = await db.get(SyncRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Sync run not found")
+    assert_owner_access(auth, run.owner_id)
     return _run_to_out(run)

@@ -15,6 +15,7 @@ class WebhookSubscription(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     target_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    owner_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     event_types: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     secret_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

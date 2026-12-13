@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_admin_auth
+from app.api.deps import AuthContext, assert_owner_access, require_admin_auth
 from app.core.security import SSRFError, validate_public_url
 from app.db.session import get_db
 from app.models.operations import NotificationDelivery, WebhookSubscription
@@ -70,12 +70,16 @@ async def create_webhook(
 @router.delete(
     "/{webhook_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_admin_auth)],
 )
-async def delete_webhook(webhook_id: int, db: AsyncSession = Depends(get_db)) -> None:
+async def delete_webhook(
+    webhook_id: int,
+    auth: AuthContext = Depends(require_admin_auth),
+    db: AsyncSession = Depends(get_db),
+) -> None:
     sub = await db.get(WebhookSubscription, webhook_id)
     if sub is None:
         raise HTTPException(status_code=404, detail="Webhook subscription not found")
+    assert_owner_access(auth, sub.owner_id)
     await db.delete(sub)
     await db.commit()
 

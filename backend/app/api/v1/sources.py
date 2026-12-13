@@ -8,7 +8,12 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_admin_auth, require_consumer_auth
+from app.api.deps import (
+    AuthContext,
+    assert_owner_access,
+    require_admin_auth,
+    require_consumer_auth,
+)
 from app.connectors import registry as connector_registry
 from app.connectors.base import ConnectorHealth, ConnectorMetadata, SourceContext
 from app.db.session import get_db
@@ -116,24 +121,40 @@ async def create_source(
     return _source_to_out(src, state)
 
 
-@router.get("/{source_id}", response_model=SourceOut, dependencies=[Depends(require_consumer_auth)])
-async def get_source(source_id: int, db: AsyncSession = Depends(get_db)) -> SourceOut:
-    src = await db.get(Source, source_id)
-    if src is None or src.deleted_at is not None:
+async def _get_source_with_access(db: AsyncSession, source_id: int, auth: AuthContext) -> Source:
+    row = (
+        await db.execute(
+            select(Source, Organization.owner_id)
+            .join(Organization, Source.organization_id == Organization.id)
+            .where(Source.id == source_id, Source.deleted_at.is_(None))
+        )
+    ).first()
+    if row is None:
         raise HTTPException(status_code=404, detail="Source not found")
+    src, owner_id = row
+    assert_owner_access(auth, owner_id)
+    return src
+
+
+@router.get("/{source_id}", response_model=SourceOut)
+async def get_source(
+    source_id: int,
+    auth: AuthContext = Depends(require_consumer_auth),
+    db: AsyncSession = Depends(get_db),
+) -> SourceOut:
+    src = await _get_source_with_access(db, source_id, auth)
     state = await db.get(SourceSyncState, source_id)
     return _source_to_out(src, state)
 
 
-@router.patch("/{source_id}", response_model=SourceOut, dependencies=[Depends(require_admin_auth)])
+@router.patch("/{source_id}", response_model=SourceOut)
 async def update_source(
     source_id: int,
     payload: SourceUpdate,
+    auth: AuthContext = Depends(require_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> SourceOut:
-    src = await db.get(Source, source_id)
-    if src is None or src.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Source not found")
+    src = await _get_source_with_access(db, source_id, auth)
 
     updates = payload.model_dump(exclude_unset=True)
     if "config_json" in updates and updates["config_json"] is not None:
@@ -154,13 +175,14 @@ async def update_source(
 @router.delete(
     "/{source_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_admin_auth)],
 )
-async def delete_source(source_id: int, db: AsyncSession = Depends(get_db)) -> None:
+async def delete_source(
+    source_id: int,
+    auth: AuthContext = Depends(require_admin_auth),
+    db: AsyncSession = Depends(get_db),
+) -> None:
     """Soft-delete a source so historical events remain auditable."""
-    src = await db.get(Source, source_id)
-    if src is None or src.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Source not found")
+    src = await _get_source_with_access(db, source_id, auth)
     src.enabled = False
     src.deleted_at = datetime.now(UTC)
     await db.commit()
@@ -169,15 +191,13 @@ async def delete_source(source_id: int, db: AsyncSession = Depends(get_db)) -> N
 @router.post(
     "/{source_id}/validate",
     response_model=ConnectorHealth,
-    dependencies=[Depends(require_admin_auth)],
 )
 async def validate_source_connectivity(
     source_id: int,
+    auth: AuthContext = Depends(require_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> ConnectorHealth:
-    src = await db.get(Source, source_id)
-    if src is None or src.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Source not found")
+    src = await _get_source_with_access(db, source_id, auth)
     connector = connector_registry.get(src.source_type)
     ctx = SourceContext(
         source_id=src.id,

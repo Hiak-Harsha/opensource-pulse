@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_consumer_auth
+from app.api.deps import AuthContext, assert_owner_access, require_consumer_auth
 from app.db.session import get_db
 from app.intelligence.ranking import compute_skill_match_score
 from app.models.intelligence import Opportunity
@@ -90,20 +90,21 @@ async def list_opportunities(
 @router.get(
     "/{opportunity_id}",
     response_model=OpportunityOut,
-    dependencies=[Depends(require_consumer_auth)],
 )
 async def get_opportunity(
     opportunity_id: int,
+    auth: AuthContext = Depends(require_consumer_auth),
     db: AsyncSession = Depends(get_db),
 ) -> OpportunityOut:
     row = (
         await db.execute(
-            select(Opportunity, Organization.name)
+            select(Opportunity, Organization.name, Organization.owner_id)
             .join(Organization, Opportunity.organization_id == Organization.id)
             .where(Opportunity.id == opportunity_id)
         )
     ).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Opportunity not found")
-    o, org_name = row
+    o, org_name, owner_id = row
+    assert_owner_access(auth, owner_id)
     return opp_to_out(o, org_name)

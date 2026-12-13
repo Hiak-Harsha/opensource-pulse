@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Security & Authentication
     pulse_api_key: str | None = None
     pulse_admin_key: str | None = None
+    pulse_tenant_keys: dict[str, str] = Field(default_factory=dict)
     webhook_signing_secret: str = "dev-webhook-secret-change-in-production"
     ssrf_protection_enabled: bool = True
 
