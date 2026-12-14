@@ -102,6 +102,30 @@ export function App() {
 
   useEffect(() => {
     loadAll();
+    if (typeof EventSource === "undefined") return;
+    const es = new EventSource("/api/v1/stream");
+    es.addEventListener("maintainer.decision_detected", (evt) => {
+      try {
+        const data = JSON.parse((evt as MessageEvent).data);
+        notify(`Maintainer decision: ${data.title}`);
+        loadAll();
+      } catch {
+        // ignore malformed SSE event
+      }
+    });
+    es.addEventListener("sync.completed", (evt) => {
+      try {
+        const data = JSON.parse((evt as MessageEvent).data);
+        if (data.items_discovered > 0 || data.items_changed > 0) {
+          notify(`Live sync: ${data.items_discovered} new, ${data.items_changed} updated`);
+          loadAll();
+        }
+      } catch {
+        // ignore
+      }
+    });
+    return () => es.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSyncNow = async () => {

@@ -249,3 +249,69 @@ async def list_organization_opportunities(
         )
         for o in opps
     ]
+
+
+@router.get("/{organization_id}/health")
+async def get_organization_health(
+    organization_id: str,
+    auth: AuthContext = Depends(require_consumer_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return ecosystem health and maintainer responsiveness metrics for an organization."""
+    org = await db.get(Organization, organization_id)
+    if org is None or org.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    assert_owner_access(auth, org.owner_id)
+
+    active_sources = (
+        await db.execute(
+            select(func.count(Source.id)).where(
+                Source.organization_id == organization_id,
+                Source.enabled.is_(True),
+                Source.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one()
+    total_signals = (
+        await db.execute(
+            select(func.count(Signal.id)).where(Signal.organization_id == organization_id)
+        )
+    ).scalar_one()
+    decisions = (
+        await db.execute(
+            select(func.count(Signal.id)).where(
+                Signal.organization_id == organization_id,
+                Signal.primary_category == "maintainer_decision",
+            )
+        )
+    ).scalar_one()
+    open_opps = (
+        await db.execute(
+            select(func.count(Opportunity.id)).where(
+                Opportunity.organization_id == organization_id,
+                Opportunity.status.in_(
+                    ["discovered", "verified", "active", "updated", "closing_soon"]
+                ),
+            )
+        )
+    ).scalar_one()
+    closed_opps = (
+        await db.execute(
+            select(func.count(Opportunity.id)).where(
+                Opportunity.organization_id == organization_id,
+                Opportunity.status == "closed",
+            )
+        )
+    ).scalar_one()
+
+    responsiveness = min(1.0, round(0.35 + (decisions * 0.08) + (closed_opps * 0.1), 3))
+    return {
+        "organization_id": org.id,
+        "organization_name": org.name,
+        "active_sources": active_sources,
+        "total_signals": total_signals,
+        "maintainer_decisions": decisions,
+        "open_opportunities": open_opps,
+        "closed_opportunities": closed_opps,
+        "responsiveness_score": responsiveness,
+    }

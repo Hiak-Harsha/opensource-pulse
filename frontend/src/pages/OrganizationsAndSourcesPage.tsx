@@ -46,9 +46,11 @@ export function OrganizationsAndSourcesPage({ organizations, sources, onRefresh 
     const config_json =
       srcType === "discourse"
         ? { base_url: srcTarget.trim() }
-        : srcType === "web_feed" || srcType === "gsoc_announcements"
-          ? { url: srcTarget.trim() }
-          : { repository: srcTarget.trim() };
+        : srcType === "pypi_releases"
+          ? { package: srcTarget.trim() }
+          : srcType === "web_feed" || srcType === "gsoc_announcements"
+            ? { url: srcTarget.trim() }
+            : { repository: srcTarget.trim() };
     try {
       await api.createSource({
         organization_id: srcOrgId || organizations[0]?.id || "",
@@ -175,16 +177,26 @@ export function OrganizationsAndSourcesPage({ organizations, sources, onRefresh 
                 <select className="select" value={srcType} onChange={(e) => setSrcType(e.target.value)}>
                   <option value="github_pull_requests">github_pull_requests</option>
                   <option value="github_repo_activity">github_repo_activity</option>
+                  <option value="github_security_advisories">github_security_advisories</option>
                   <option value="github_releases">github_releases</option>
                   <option value="github_issues">github_issues</option>
                   <option value="github_discussions">github_discussions</option>
+                  <option value="pypi_releases">pypi_releases</option>
                   <option value="discourse">discourse</option>
                   <option value="web_feed">web_feed</option>
                   <option value="gsoc_announcements">gsoc_announcements</option>
                 </select>
                 <input
                   className="input"
-                  placeholder={srcType === "discourse" ? "https://discuss.python.org" : srcType.includes("github") ? "owner/repo" : "https://example.org/feed.xml"}
+                  placeholder={
+                    srcType === "discourse"
+                      ? "https://discuss.python.org"
+                      : srcType === "pypi_releases"
+                        ? "fastapi"
+                        : srcType.includes("github")
+                          ? "owner/repo"
+                          : "https://example.org/feed.xml"
+                  }
                   value={srcTarget}
                   onChange={(e) => setSrcTarget(e.target.value)}
                   required

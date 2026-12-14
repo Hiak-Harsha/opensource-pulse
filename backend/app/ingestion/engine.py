@@ -16,6 +16,7 @@ from app.ai.engine import IntelligenceEngine
 from app.connectors import registry as connector_registry
 from app.connectors.base import ConnectorError, FetchResult, NormalizedEvent, SourceContext
 from app.core.config import get_settings
+from app.core.events_bus import event_bus
 from app.core.logging import get_logger
 from app.intelligence.hashing import compute_content_hash, summarize_change
 from app.intelligence.ranking import compute_explainable_score
@@ -267,6 +268,15 @@ class IngestionService:
         sync_run.duration_ms = int((finished - started).total_seconds() * 1000)
 
         await db.commit()
+        event_bus.publish(
+            "sync.completed",
+            {
+                "run_id": sync_run.id,
+                "status": sync_run.status,
+                "items_discovered": sync_run.items_discovered,
+                "items_changed": sync_run.items_changed,
+            },
+        )
         return sync_run
 
     async def _fetch_source_items(
@@ -418,6 +428,8 @@ class IngestionService:
             # Existing event: check for changes
             existing.last_seen_at = datetime.now(UTC)
             if existing.content_hash == content_hash:
+                existing.raw_metadata = norm.raw_metadata
+                await self._sync_upstream_opportunity_lifecycle(db, existing)
                 existing.change_status = "unchanged"
                 ignored += 1
                 continue
@@ -524,6 +536,16 @@ class IngestionService:
                 },
                 dedup_key=f"sig_created:{signal.id}:{content_hash}",
             )
+            event_bus.publish(
+                "signal.created",
+                {
+                    "signal_id": signal.id,
+                    "organization_id": org.id,
+                    "title": ev.title,
+                    "urgency": signal.urgency,
+                    "primary_category": signal.primary_category,
+                },
+            )
             if signal.primary_category == "policy_update":
                 await enqueue_webhook_events(
                     db,
@@ -543,6 +565,15 @@ class IngestionService:
                         "next_action": signal.next_action,
                     },
                     dedup_key=f"decision:{signal.id}:{content_hash}",
+                )
+                event_bus.publish(
+                    "maintainer.decision_detected",
+                    {
+                        "signal_id": signal.id,
+                        "organization_id": org.id,
+                        "title": ev.title,
+                        "source_url": ev.source_url,
+                    },
                 )
         else:
             signal.primary_category = analysis.primary_category
@@ -570,6 +601,32 @@ class IngestionService:
 
         await self._upsert_repository_and_entities(db, org, ev, norm, analysis)
         await self._upsert_opportunities(db, org, ev, signal, analysis, comp_score, breakdown)
+        await self._sync_upstream_opportunity_lifecycle(db, ev)
+
+    async def _sync_upstream_opportunity_lifecycle(self, db: AsyncSession, ev: Event) -> None:
+        """Auto-close opportunities when the upstream GitHub Issue or PR is closed/merged."""
+        meta = ev.raw_metadata or {}
+        is_closed = meta.get("state") in ("closed", "merged") or bool(meta.get("merged"))
+        if not is_closed:
+            return
+        linked = (
+            (
+                await db.execute(
+                    select(Opportunity).where(
+                        Opportunity.source_url == ev.source_url,
+                        Opportunity.status.in_(
+                            ["discovered", "verified", "active", "updated", "closing_soon"]
+                        ),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        now = datetime.now(UTC)
+        for opp in linked:
+            opp.status = "closed"
+            opp.last_changed_at = now
 
     async def _upsert_repository_and_entities(
         self,

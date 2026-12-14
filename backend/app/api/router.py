@@ -11,6 +11,7 @@ from app.api.v1 import (
     search,
     signals,
     sources,
+    stream,
     sync,
     webhooks,
 )
@@ -26,3 +27,4 @@ v1_router.include_router(digest.router)
 v1_router.include_router(search.router)
 v1_router.include_router(feedback.router)
 v1_router.include_router(webhooks.router)
+v1_router.include_router(stream.router)

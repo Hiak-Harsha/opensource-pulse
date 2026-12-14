@@ -666,3 +666,86 @@ class GitHubDiscussionsConnector(BaseConnector):
         client: httpx.AsyncClient,
     ) -> ConnectorHealth:
         return await GitHubReleasesConnector().health_check(source, client)
+
+
+class GitHubSecurityAdvisoriesConnector(BaseConnector):
+    connector_type = "github_security_advisories"
+
+    @classmethod
+    def get_connector_metadata(cls) -> ConnectorMetadata:
+        return ConnectorMetadata(
+            connector_type=cls.connector_type,
+            display_name="GitHub Security Advisories",
+            description="Monitors official public GitHub Security Advisories (/security-advisories) for a repository.",
+            config_schema=GitHubRepoConfig.model_json_schema(),
+            requires_auth_optional=True,
+        )
+
+    def validate_config(self, config: dict[str, Any]) -> GitHubRepoConfig:
+        return GitHubRepoConfig.model_validate(config)
+
+    async def fetch_items(
+        self,
+        source: SourceContext,
+        client: httpx.AsyncClient,
+        cursor: str | None = None,
+    ) -> FetchResult:
+        cfg = self.validate_config(source.config)
+        url = f"{GITHUB_API_BASE}/repos/{cfg.repository}/security-advisories"
+        headers = _github_headers(source)
+        resp = await client.get(url, params={"per_page": cfg.per_page}, headers=headers)
+        if resp.status_code == 304:
+            return FetchResult(http_status=304, not_modified=True)
+        _handle_github_errors(resp)
+        rem, reset_at = _extract_rate_limit(resp)
+        raw_items = resp.json()
+        advisories = [
+            item
+            for item in (raw_items if isinstance(raw_items, list) else [])
+            if isinstance(item, dict)
+        ]
+        return FetchResult(
+            items=advisories,
+            etag=resp.headers.get("ETag"),
+            last_modified=resp.headers.get("Last-Modified"),
+            http_status=resp.status_code,
+            rate_limit_remaining=rem,
+            rate_limit_reset_at=reset_at,
+        )
+
+    def normalize(self, raw_item: dict[str, Any], source: SourceContext) -> NormalizedEvent:
+        ghsa_id = str(raw_item.get("ghsa_id") or raw_item.get("id") or "")
+        cve_id = raw_item.get("cve_id")
+        severity = str(raw_item.get("severity") or "high").lower()
+        repo = source.config.get("repository", "")
+        summary = str(raw_item.get("summary") or f"Security Advisory {ghsa_id}")
+        desc = str(raw_item.get("description") or "")
+
+        return NormalizedEvent(
+            external_item_id=f"github:ghsa:{ghsa_id}",
+            source_id=source.source_id,
+            organization_id=source.organization_id,
+            event_type="security_advisory",
+            title=f"[{repo} · {severity.upper()}] {cve_id or ghsa_id}: {summary}"[:1000],
+            body=desc,
+            author=(raw_item.get("author") or {}).get("login"),
+            source_url=str(
+                raw_item.get("html_url")
+                or f"https://github.com/{repo}/security/advisories/{ghsa_id}"
+            ),
+            published_at=_parse_dt(raw_item.get("published_at")),
+            updated_at=_parse_dt(raw_item.get("updated_at")),
+            raw_metadata={
+                "ghsa_id": ghsa_id,
+                "cve_id": cve_id,
+                "severity": severity,
+                "repository": repo,
+            },
+        )
+
+    async def health_check(
+        self,
+        source: SourceContext,
+        client: httpx.AsyncClient,
+    ) -> ConnectorHealth:
+        return await GitHubReleasesConnector().health_check(source, client)
